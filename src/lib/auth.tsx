@@ -1,59 +1,83 @@
 import {
   createContext,
+  useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react"
-import { DEMO_USERS, type DemoUser } from "./clinic"
+import { api } from "./api"
+import type { Role } from "./clinic"
+
+export type AuthUser = {
+  id: string
+  email: string
+  name: string
+  role: Role
+}
 
 type AuthContextValue = {
-  user: DemoUser | null
-  login: (email: string, password: string) => { ok: true } | { ok: false; error: string }
-  logout: () => void
+  user: AuthUser | null
+  loading: boolean
+  login: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: true } | { ok: false; error: string }>
+  logout: () => Promise<void>
+  refresh: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
-const STORAGE_KEY = "shifacare-demo-user"
-
-function readStoredUser(): DemoUser | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    const email = JSON.parse(raw) as string
-    return DEMO_USERS.find((u) => u.email === email) ?? null
-  } catch {
-    return null
-  }
-}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<DemoUser | null>(() =>
-    typeof window === "undefined" ? null : readStoredUser()
-  )
+  const [user, setUser] = useState<AuthUser | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const refresh = useCallback(async () => {
+    try {
+      const data = await api<{ user: AuthUser | null }>("/auth/me")
+      setUser(data.user)
+    } catch {
+      setUser(null)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
-      login: (email, password) => {
-        const match = DEMO_USERS.find(
-          (u) =>
-            u.email.toLowerCase() === email.trim().toLowerCase() &&
-            u.password === password
-        )
-        if (!match) {
-          return { ok: false, error: "Invalid email or password." }
+      loading,
+      refresh,
+      login: async (email, password) => {
+        try {
+          const data = await api<{ user: AuthUser }>("/auth/login", {
+            method: "POST",
+            body: JSON.stringify({ email, password }),
+          })
+          setUser(data.user)
+          return { ok: true }
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : "Login failed.",
+          }
         }
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(match.email))
-        setUser(match)
-        return { ok: true }
       },
-      logout: () => {
-        localStorage.removeItem(STORAGE_KEY)
-        setUser(null)
+      logout: async () => {
+        try {
+          await api("/auth/logout", { method: "POST" })
+        } finally {
+          setUser(null)
+        }
       },
     }),
-    [user]
+    [user, loading, refresh]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

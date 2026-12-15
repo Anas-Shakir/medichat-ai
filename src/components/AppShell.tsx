@@ -35,7 +35,7 @@ export function AppShell({
             <Button
               variant="outline"
               size="sm"
-              onClick={logout}
+              onClick={() => void logout()}
               className="border-brand-ink/15 bg-transparent"
             >
               <SignOut className="size-3.5" weight="regular" />

@@ -7,21 +7,26 @@ import { useAuth } from "@/lib/auth"
 import { DEMO_USERS } from "@/lib/clinic"
 
 export default function LoginPage() {
-  const { user, login } = useAuth()
+  const { user, loading, login } = useAuth()
   const navigate = useNavigate()
   const [email, setEmail] = useState("bilal@shifacare.example")
   const [password, setPassword] = useState("Demo123!")
   const [error, setError] = useState("")
+  const [submitting, setSubmitting] = useState(false)
 
-  if (user) {
-    if (user.role === "reception") return <Navigate to="/reception" replace />
-    if (user.role === "doctor") return <Navigate to="/reception" replace />
+  if (!loading && user) {
+    if (user.role === "reception" || user.role === "doctor") {
+      return <Navigate to="/reception" replace />
+    }
     return <Navigate to="/patient" replace />
   }
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    const result = login(email, password)
+    setSubmitting(true)
+    setError("")
+    const result = await login(email, password)
+    setSubmitting(false)
     if (!result.ok) {
       setError(result.error)
       return
@@ -101,9 +106,10 @@ export default function LoginPage() {
             <Button
               type="submit"
               size="lg"
+              disabled={submitting || loading}
               className="w-full bg-brand-coral text-brand-paper hover:bg-brand-coral/90"
             >
-              Continue
+              {submitting ? "Signing in…" : "Continue"}
               <ArrowRight className="size-4" weight="regular" />
             </Button>
           </form>

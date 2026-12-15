@@ -7,7 +7,14 @@ import PatientPage from "@/pages/PatientPage"
 import ReceptionPage from "@/pages/ReceptionPage"
 
 function HomeRedirect() {
-  const { user } = useAuth()
+  const { user, loading } = useAuth()
+  if (loading) {
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-brand-paper text-sm text-muted-foreground">
+        Loading…
+      </div>
+    )
+  }
   if (!user) return <LandingPage />
   if (user.role === "reception" || user.role === "doctor") {
     return <Navigate to="/reception" replace />

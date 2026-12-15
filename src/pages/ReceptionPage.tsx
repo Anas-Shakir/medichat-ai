@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import { Navigate } from "react-router-dom"
 import { ArrowCounterClockwise } from "@phosphor-icons/react"
 import { AppShell } from "@/components/AppShell"
@@ -8,29 +8,42 @@ import { useAppointments } from "@/lib/appointments"
 import { DOCTORS, formatSlot, formatTime } from "@/lib/clinic"
 
 export default function ReceptionPage() {
-  const { user } = useAuth()
-  const { appointments, changeLog, resetDemo } = useAppointments()
+  const { user, loading: authLoading } = useAuth()
+  const { appointments, changeLog, refreshAll, resetDemo } = useAppointments()
   const [doctorFilter, setDoctorFilter] = useState("all")
   const [dateFilter, setDateFilter] = useState("")
   const [resetNote, setResetNote] = useState("")
+  const [busy, setBusy] = useState(false)
 
+  useEffect(() => {
+    if (!user || (user.role !== "reception" && user.role !== "doctor")) return
+    void refreshAll({
+      doctorId: doctorFilter,
+      date: dateFilter || undefined,
+    })
+  }, [user, doctorFilter, dateFilter, refreshAll])
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-brand-paper text-sm text-muted-foreground">
+        Loading…
+      </div>
+    )
+  }
   if (!user) return <Navigate to="/login" replace />
   if (user.role === "patient") return <Navigate to="/patient" replace />
 
-  const rows = useMemo(() => {
-    return appointments
-      .filter((a) => {
-        if (doctorFilter !== "all" && a.doctorId !== doctorFilter) return false
-        if (dateFilter && !a.start.startsWith(dateFilter)) return false
-        return true
-      })
-      .sort((a, b) => a.start.localeCompare(b.start))
-  }, [appointments, doctorFilter, dateFilter])
-
-  function onReset() {
-    resetDemo()
-    setResetNote("Demo data restored: 3 seeded bookings, empty change history.")
-    window.setTimeout(() => setResetNote(""), 3500)
+  async function onReset() {
+    setBusy(true)
+    try {
+      const msg = await resetDemo()
+      setResetNote(msg)
+      window.setTimeout(() => setResetNote(""), 3500)
+    } catch (err) {
+      setResetNote(err instanceof Error ? err.message : "Reset failed.")
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -44,7 +57,8 @@ export default function ReceptionPage() {
             </p>
           </div>
           <Button
-            onClick={onReset}
+            onClick={() => void onReset()}
+            disabled={busy || user.role !== "reception"}
             variant="outline"
             className="border-brand-coral/30 bg-brand-coral/10 text-brand-ink hover:bg-brand-coral/20"
           >
@@ -103,7 +117,7 @@ export default function ReceptionPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-brand-ink/8">
-                {rows.length === 0 ? (
+                {appointments.length === 0 ? (
                   <tr>
                     <td
                       colSpan={5}
@@ -113,7 +127,7 @@ export default function ReceptionPage() {
                     </td>
                   </tr>
                 ) : (
-                  rows.map((apt) => (
+                  appointments.map((apt) => (
                     <tr key={apt.id} className="hover:bg-brand-sand/30">
                       <td className="px-4 py-3.5">
                         <div className="font-medium">{apt.patientName}</div>

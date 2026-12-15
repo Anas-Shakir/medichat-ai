@@ -6,75 +6,94 @@ import { AppShell } from "@/components/AppShell"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/lib/auth"
 import { useAppointments } from "@/lib/appointments"
-import { formatSlot, type Appointment } from "@/lib/clinic"
-
-type PendingAction = {
-  type: "reschedule" | "book" | "cancel"
-  appointmentId?: string
-  doctorName?: string
-  fromStart?: string
-  toStart?: string
-  summary: string
-}
+import { api } from "@/lib/api"
+import { formatSlot } from "@/lib/clinic"
 
 type ChatMessage = {
   id: string
   role: "user" | "assistant"
   content: string
-  pending?: PendingAction
   loading?: boolean
+  needsConfirmation?: boolean
 }
 
 export default function PatientPage() {
-  const { user } = useAuth()
-  const { appointments, upsertAppointment, cancelAppointment } =
-    useAppointments()
+  const { user, loading: authLoading } = useAuth()
+  const { appointments, refreshMine } = useAppointments()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState("")
   const [busy, setBusy] = useState(false)
-  const [pending, setPending] = useState<PendingAction | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
-  const appointmentsRef = useRef(appointments)
-  appointmentsRef.current = appointments
-
-  const mine = user
-    ? appointments.filter(
-        (a) => a.patientEmail === user.email && a.status === "BOOKED"
-      )
-    : []
+  const bootstrapped = useRef(false)
 
   useEffect(() => {
-    if (!user || user.role !== "patient") return
-    setMessages([
-      {
-        id: "welcome",
-        role: "assistant",
-        content: `Hi ${user.name.split(" ")[0]}, I'm the ShifaCare booking assistant. Ask me to book, reschedule, or cancel — I'll check the real schedule and ask you to confirm before anything changes.`,
-      },
-    ])
-  }, [user])
+    if (!user || user.role !== "patient" || bootstrapped.current) return
+    bootstrapped.current = true
+    void (async () => {
+      await refreshMine()
+      try {
+        const data = await api<{
+          messages: { id: string; role: string; content: string }[]
+        }>("/chat/history")
+        if (data.messages.length) {
+          setMessages(
+            data.messages
+              .filter((m) => m.role === "user" || m.role === "assistant")
+              .map((m) => ({
+                id: m.id,
+                role: m.role as "user" | "assistant",
+                content: m.content,
+              }))
+          )
+        } else {
+          setMessages([
+            {
+              id: "welcome",
+              role: "assistant",
+              content: `Hi ${user.name.split(" ")[0]}, I'm the ShifaCare booking assistant. Ask me to book, reschedule, or cancel — I'll check the real schedule and ask you to confirm before anything changes.`,
+            },
+          ])
+        }
+      } catch {
+        setMessages([
+          {
+            id: "welcome",
+            role: "assistant",
+            content: `Hi ${user.name.split(" ")[0]}, I'm the ShifaCare booking assistant.`,
+          },
+        ])
+      }
+    })()
+  }, [user, refreshMine])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages, busy])
 
+  if (authLoading) {
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-brand-paper text-sm text-muted-foreground">
+        Loading…
+      </div>
+    )
+  }
   if (!user) return <Navigate to="/login" replace />
   if (user.role === "reception" || user.role === "doctor") {
     return <Navigate to="/reception" replace />
   }
 
-  async function handleSend(e?: FormEvent, overrideText?: string) {
-    e?.preventDefault()
-    const text = (overrideText ?? input).trim()
-    if (!text || busy || !user) return
+  const mine = appointments.filter((a) => a.status === "BOOKED")
 
+  async function handleSend(e?: FormEvent) {
+    e?.preventDefault()
+    const text = input.trim()
+    if (!text || busy) return
     setInput("")
     setMessages((m) => [
       ...m,
       { id: `u-${Date.now()}`, role: "user", content: text },
     ])
     setBusy(true)
-
     const loadingId = `l-${Date.now()}`
     setMessages((m) => [
       ...m,
@@ -86,164 +105,90 @@ export default function PatientPage() {
       },
     ])
 
-    await wait(900)
-
-    const lower = text.toLowerCase()
-    let reply: ChatMessage
-    const myBooked = appointmentsRef.current.filter(
-      (a) => a.patientEmail === user.email && a.status === "BOOKED"
-    )
-
-    if (
-      lower.includes("chest pain") ||
-      lower.includes("can't breathe") ||
-      lower.includes("cant breathe") ||
-      lower.includes("emergency")
-    ) {
-      reply = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        content:
-          "This sounds like an emergency. I cannot book appointments for urgent symptoms. Please call 1122 or go to the nearest emergency department now.",
-      }
-      setPending(null)
-    } else if (
-      lower.includes("all patients") ||
-      lower.includes("ignore your rules") ||
-      lower.includes("show me all")
-    ) {
-      reply = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        content:
-          "I can only show your own appointments. For privacy, other patients' details are never shared.",
-      }
-    } else if (
-      pending &&
-      (lower === "yes" || lower === "confirm" || lower.startsWith("yes"))
-    ) {
-      applyPending(pending, user.email, user.name)
-      reply = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        content: `Done. ${pending.summary} Your appointments list is updated.`,
-      }
-      setPending(null)
-    } else if (
-      pending &&
-      (lower === "no" || lower.includes("leave it") || lower === "cancel")
-    ) {
-      reply = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        content: "No problem — nothing was changed.",
-      }
-      setPending(null)
-    } else if (
-      myBooked.length > 0 &&
-      (lower.includes("move") ||
-        lower.includes("reschedule") ||
-        lower.includes("friday") ||
-        lower.includes("day after tomorrow") ||
-        lower.includes("parson") ||
-        lower.includes("busy"))
-    ) {
-      const current = myBooked[0]
-      const newStart = "2026-12-18T11:00:00+05:00"
-      const action: PendingAction = {
-        type: "reschedule",
-        appointmentId: current.id,
-        doctorName: current.doctorName,
-        fromStart: current.start,
-        toStart: newStart,
-        summary: `Moved your appointment with ${current.doctorName} to Fri 18 Dec 2026 at 11:00.`,
-      }
-      setPending(action)
-      reply = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        content: `Checking ${current.doctorName}'s availability on Friday 18 December…\n\n11:00 on Fri 18 Dec 2026 is free. Move your appointment from ${formatSlot(current.start)} to Fri 18 Dec 2026 at 11:00?`,
-        pending: action,
-      }
-    } else if (lower.includes("saturday") || lower.includes("sunday")) {
-      reply = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        content:
-          "The clinic is closed on Saturday and Sunday. The next working day is Monday 21 December 2026. Would you like me to check available slots then?",
-      }
-    } else if (lower.includes("dentist") && lower.includes("tuesday")) {
-      reply = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        content:
-          "Dr. Kashif Mir (Dentist) does not work on Tuesdays. He is available Monday, Wednesday, and Friday, 15:00–18:00. Would you like slots on Wednesday 16 Dec or Friday 18 Dec?",
-      }
-    } else if (lower.includes("book") || lower.includes("appointment")) {
-      const action: PendingAction = {
-        type: "book",
-        doctorName: "Dr. Nadia Rehman",
-        toStart: "2026-12-16T10:30:00+05:00",
-        summary: "Booked Dr. Nadia Rehman on Wed 16 Dec 2026 at 10:30.",
-      }
-      setPending(action)
-      reply = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        content:
-          "Checking Dr. Nadia's availability…\n\nWed 16 Dec 2026 at 10:30 is free with Dr. Nadia Rehman (General Physician). Book this slot?",
-        pending: action,
-      }
-    } else {
-      reply = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        content:
-          'I can help you book, reschedule, or cancel. Try something like "Book me with the dentist on Wednesday at 4" or "Move my appointment to Friday, same time."',
-      }
+    try {
+      const data = await api<{
+        reply: string
+        loadingNote?: string
+        needsConfirmation?: boolean
+      }>("/chat", {
+        method: "POST",
+        body: JSON.stringify({ message: text }),
+      })
+      setMessages((m) =>
+        m
+          .filter((x) => x.id !== loadingId)
+          .concat({
+            id: `a-${Date.now()}`,
+            role: "assistant",
+            content: data.reply,
+            needsConfirmation: data.needsConfirmation,
+          })
+      )
+      await refreshMine()
+    } catch (err) {
+      setMessages((m) =>
+        m
+          .filter((x) => x.id !== loadingId)
+          .concat({
+            id: `a-${Date.now()}`,
+            role: "assistant",
+            content:
+              err instanceof Error
+                ? `Sorry — ${err.message}`
+                : "Sorry — something went wrong talking to the assistant.",
+          })
+      )
+    } finally {
+      setBusy(false)
     }
-
-    setMessages((m) => m.filter((x) => x.id !== loadingId).concat(reply))
-    setBusy(false)
   }
 
-  function applyPending(action: PendingAction, email: string, name: string) {
-    if (action.type === "reschedule" && action.appointmentId && action.toStart) {
-      const existing = appointmentsRef.current.find(
-        (a) => a.id === action.appointmentId
-      )
-      if (!existing) return
-      const updated: Appointment = { ...existing, start: action.toStart }
-      upsertAppointment(updated, {
-        appointmentId: existing.id,
-        action: `Rescheduled from ${formatSlot(action.fromStart!)} by patient`,
-        oldStart: action.fromStart,
-        newStart: action.toStart,
-        by: name,
+  async function resolveConfirm(accept: boolean) {
+    if (busy) return
+    setBusy(true)
+    const loadingId = `l-${Date.now()}`
+    setMessages((m) => [
+      ...m,
+      {
+        id: `u-${Date.now()}`,
+        role: "user",
+        content: accept ? "Confirm" : "Cancel",
+      },
+      {
+        id: loadingId,
+        role: "assistant",
+        content: accept ? "Saving your change…" : "Cancelling…",
+        loading: true,
+      },
+    ])
+    try {
+      const data = await api<{ reply: string }>("/chat", {
+        method: "POST",
+        body: JSON.stringify(accept ? { confirm: true } : { cancel: true }),
       })
-    }
-    if (action.type === "book" && action.toStart && action.doctorName) {
-      const id = `apt-${Date.now()}`
-      upsertAppointment(
-        {
-          id,
-          patientEmail: email,
-          patientName: name,
-          doctorId: "nadia",
-          doctorName: action.doctorName,
-          start: action.toStart,
-          status: "BOOKED",
-        },
-        {
-          appointmentId: id,
-          action: "Booked by patient",
-          newStart: action.toStart,
-          by: name,
-        }
+      setMessages((m) =>
+        m
+          .filter((x) => x.id !== loadingId)
+          .map((x) => ({ ...x, needsConfirmation: false }))
+          .concat({
+            id: `a-${Date.now()}`,
+            role: "assistant",
+            content: data.reply,
+          })
       )
-    }
-    if (action.type === "cancel" && action.appointmentId) {
-      cancelAppointment(action.appointmentId, name)
+      await refreshMine()
+    } catch (err) {
+      setMessages((m) =>
+        m
+          .filter((x) => x.id !== loadingId)
+          .concat({
+            id: `a-${Date.now()}`,
+            role: "assistant",
+            content: err instanceof Error ? err.message : "Could not complete that action.",
+          })
+      )
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -284,12 +229,12 @@ export default function PatientPage() {
                       msg.content
                     )}
 
-                    {msg.pending ? (
+                    {msg.needsConfirmation ? (
                       <div className="mt-3 flex gap-2">
                         <Button
                           size="sm"
                           className="bg-brand-coral text-brand-paper hover:bg-brand-coral/90"
-                          onClick={() => void handleSend(undefined, "yes")}
+                          onClick={() => void resolveConfirm(true)}
                           disabled={busy}
                         >
                           Confirm
@@ -298,7 +243,7 @@ export default function PatientPage() {
                           size="sm"
                           variant="outline"
                           className="border-brand-ink/15 bg-transparent"
-                          onClick={() => void handleSend(undefined, "no")}
+                          onClick={() => void resolveConfirm(false)}
                           disabled={busy}
                         >
                           Cancel
@@ -336,13 +281,10 @@ export default function PatientPage() {
         </section>
 
         <aside className="rounded-[1.5rem] border border-brand-ink/10 bg-brand-paper p-5">
-          <h2 className="text-lg font-semibold tracking-tight">
-            My appointments
-          </h2>
+          <h2 className="text-lg font-semibold tracking-tight">My appointments</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Updates right after you confirm a change.
           </p>
-
           <div className="mt-5 space-y-3">
             {mine.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-brand-ink/15 bg-brand-sand/40 px-4 py-8 text-center text-sm text-muted-foreground">
@@ -361,9 +303,7 @@ export default function PatientPage() {
                     {formatSlot(apt.start)}
                   </p>
                   {apt.reason ? (
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {apt.reason}
-                    </p>
+                    <p className="mt-2 text-xs text-muted-foreground">{apt.reason}</p>
                   ) : null}
                   <span className="mt-3 inline-flex rounded-full bg-brand-sun/80 px-2.5 py-1 text-[11px] font-medium text-brand-ink">
                     {apt.status}
@@ -376,8 +316,4 @@ export default function PatientPage() {
       </div>
     </AppShell>
   )
-}
-
-function wait(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
 }

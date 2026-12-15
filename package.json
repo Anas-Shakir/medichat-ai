@@ -7,10 +7,12 @@
   "scripts": {
     "dev": "vite",
     "dev:server": "tsx watch server/index.ts",
+    "dev:all": "tsx watch server/index.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "start": "tsx server/index.ts",
+    "db:migrate": "tsx server/db/migrate.ts",
     "db:seed": "tsx server/db/seed.ts"
   },
   "dependencies": {
@@ -25,6 +27,7 @@
     "clsx": "^2.1.1",
     "dotenv": "^16.5.0",
     "hono": "^4.7.11",
+    "jose": "^6.3.1",
     "motion": "^12.12.1",
     "openai": "^4.103.0",
     "pg": "^8.16.0",

@@ -1,76 +1,79 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useMemo,
   useState,
   type ReactNode,
 } from "react"
-import {
-  seedAppointments,
-  type Appointment,
-  type ChangeLogEntry,
-} from "./clinic"
+import { api } from "./api"
+import type { Appointment, ChangeLogEntry } from "./clinic"
 
 type AppointmentsContextValue = {
   appointments: Appointment[]
   changeLog: ChangeLogEntry[]
-  resetDemo: () => void
-  upsertAppointment: (apt: Appointment, log?: Omit<ChangeLogEntry, "id" | "time">) => void
-  cancelAppointment: (id: string, by: string) => void
+  loading: boolean
+  refreshMine: () => Promise<void>
+  refreshAll: (filters?: { doctorId?: string; date?: string }) => Promise<void>
+  resetDemo: () => Promise<string>
 }
 
 const AppointmentsContext = createContext<AppointmentsContextValue | null>(null)
 
 export function AppointmentsProvider({ children }: { children: ReactNode }) {
-  const [appointments, setAppointments] = useState<Appointment[]>(() =>
-    seedAppointments()
-  )
+  const [appointments, setAppointments] = useState<Appointment[]>([])
   const [changeLog, setChangeLog] = useState<ChangeLogEntry[]>([])
+  const [loading, setLoading] = useState(false)
 
-  const value = useMemo<AppointmentsContextValue>(
+  const refreshMine = useCallback(async () => {
+    setLoading(true)
+    try {
+      const data = await api<{ appointments: Appointment[] }>("/appointments/mine")
+      setAppointments(data.appointments)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const refreshAll = useCallback(
+    async (filters?: { doctorId?: string; date?: string }) => {
+      setLoading(true)
+      try {
+        const qs = new URLSearchParams()
+        if (filters?.doctorId && filters.doctorId !== "all") {
+          qs.set("doctorId", filters.doctorId)
+        }
+        if (filters?.date) qs.set("date", filters.date)
+        const q = qs.toString()
+        const data = await api<{
+          appointments: Appointment[]
+          changeLog: ChangeLogEntry[]
+        }>(`/appointments${q ? `?${q}` : ""}`)
+        setAppointments(data.appointments)
+        setChangeLog(data.changeLog)
+      } finally {
+        setLoading(false)
+      }
+    },
+    []
+  )
+
+  const resetDemo = useCallback(async () => {
+    const data = await api<{ message: string }>("/demo/reset", { method: "POST" })
+    await refreshAll()
+    return data.message
+  }, [refreshAll])
+
+  const value = useMemo(
     () => ({
       appointments,
       changeLog,
-      resetDemo: () => {
-        setAppointments(seedAppointments())
-        setChangeLog([])
-      },
-      upsertAppointment: (apt, log) => {
-        setAppointments((prev) => {
-          const exists = prev.some((a) => a.id === apt.id)
-          if (exists) return prev.map((a) => (a.id === apt.id ? apt : a))
-          return [...prev, apt]
-        })
-        if (log) {
-          setChangeLog((prev) => [
-            {
-              id: `log-${Date.now()}`,
-              time: new Date().toISOString(),
-              ...log,
-            },
-            ...prev,
-          ])
-        }
-      },
-      cancelAppointment: (id, by) => {
-        setAppointments((prev) =>
-          prev.map((a) =>
-            a.id === id ? { ...a, status: "CANCELLED" as const } : a
-          )
-        )
-        setChangeLog((prev) => [
-          {
-            id: `log-${Date.now()}`,
-            appointmentId: id,
-            action: "Cancelled",
-            by,
-            time: new Date().toISOString(),
-          },
-          ...prev,
-        ])
-      },
+      loading,
+      refreshMine,
+      refreshAll,
+      resetDemo,
     }),
-    [appointments, changeLog]
+    [appointments, changeLog, loading, refreshMine, refreshAll, resetDemo]
   )
 
   return (

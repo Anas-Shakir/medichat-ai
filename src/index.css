@@ -1,0 +1,87 @@
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-brand-cream: var(--brand-cream);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-coral: var(--brand-coral);
+  --color-brand-teal: var(--brand-teal);
+  --color-brand-mint: var(--brand-mint);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+/*
+  ShifaCare palette
+  cream #F1E7D8 | ink #1E1A18 | coral #F2735C | teal #14595A | mint #D6E9E6
+*/
+:root {
+  --brand-cream: #f1e7d8;
+  --brand-ink: #1e1a18;
+  --brand-coral: #f2735c;
+  --brand-teal: #14595a;
+  --brand-mint: #d6e9e6;
+
+  --background: #f1e7d8;
+  --foreground: #1e1a18;
+  --card: #fffaf3;
+  --card-foreground: #1e1a18;
+  --popover: #fffaf3;
+  --popover-foreground: #1e1a18;
+  --primary: #14595a;
+  --primary-foreground: #f1e7d8;
+  --secondary: #d6e9e6;
+  --secondary-foreground: #14595a;
+  --muted: #e8ddd0;
+  --muted-foreground: #5c534e;
+  --accent: #f2735c;
+  --accent-foreground: #1e1a18;
+  --destructive: #c2410c;
+  --border: color-mix(in srgb, #1e1a18 12%, transparent);
+  --input: color-mix(in srgb, #1e1a18 14%, transparent);
+  --ring: #14595a;
+  --radius: 0.75rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+
+  html {
+    @apply font-sans;
+  }
+}

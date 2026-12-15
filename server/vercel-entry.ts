@@ -1,6 +1,5 @@
-import app from "./_server/app"
+import app from "./app"
 
-/** One serverless function for all /api/* (Hobby plan). */
 export const config = { maxDuration: 60 }
 
 export default async function handler(request: Request): Promise<Response> {

@@ -57,7 +57,7 @@ temp/
 # Deploy / platform
 .vercel/
 .netlify/
-api/_server/
+api/index.js
 
 # Misc
 *.pem

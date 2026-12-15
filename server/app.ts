@@ -150,7 +150,7 @@ app.post("/chat", async (c) => {
 })
 
 app.onError((err, c) => {
-  console.error(err)
+  console.error("[api]", err)
   return c.json(
     {
       error: err instanceof Error ? err.message : "Server error",
@@ -158,5 +158,9 @@ app.onError((err, c) => {
     500
   )
 })
+
+app.notFound((c) =>
+  c.json({ error: `Not found: ${c.req.method} ${c.req.path}` }, 404)
+)
 
 export default app

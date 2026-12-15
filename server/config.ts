@@ -1,9 +1,11 @@
 import { config as loadEnv } from "dotenv"
 import { resolve } from "node:path"
 
-// Local: load .env.local then .env. On Vercel, process.env is already set.
-loadEnv({ path: resolve(process.cwd(), ".env.local") })
-loadEnv()
+// Local only — on Vercel, env vars come from the dashboard
+if (!process.env.VERCEL) {
+  loadEnv({ path: resolve(process.cwd(), ".env.local") })
+  loadEnv()
+}
 
 function required(name: string, fallback?: string) {
   const value = process.env[name] ?? fallback

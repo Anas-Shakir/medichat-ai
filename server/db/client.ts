@@ -6,21 +6,25 @@ declare global {
   var __shifaPool: Pool | undefined
 }
 
-function createPool() {
-  // Prefer pooler when available (works on Vercel + many local networks).
-  // Fall back to direct DATABASE_URL.
+function pickConnectionString() {
+  // Always prefer pooler on Vercel / when USE_DB_POOLER=1
   const preferPool =
     Boolean(process.env.VERCEL) ||
-    process.env.NODE_ENV === "production" ||
     process.env.USE_DB_POOLER === "1" ||
     Boolean(config.databasePoolUrl)
 
-  const connectionString = preferPool
+  return preferPool
     ? config.databasePoolUrl || config.databaseUrl
     : config.databaseUrl || config.databasePoolUrl
+}
+
+function createPool() {
+  const connectionString = pickConnectionString()
 
   if (!connectionString) {
-    throw new Error("DATABASE_URL (or DATABASE_POOL_URL) is not set")
+    throw new Error(
+      "DATABASE_URL / DATABASE_POOL_URL is not set. Add the Supabase pooler URI in Vercel env."
+    )
   }
 
   return new Pool({
@@ -43,5 +47,10 @@ export async function query<T extends QueryResultRow = QueryResultRow>(
   text: string,
   params?: unknown[]
 ) {
-  return getPool().query<T>(text, params)
+  try {
+    return await getPool().query<T>(text, params)
+  } catch (err) {
+    console.error("[db]", err)
+    throw err
+  }
 }

@@ -1,5 +1,6 @@
 import { Hono } from "hono"
 import { cors } from "hono/cors"
+import { stream } from "hono/streaming"
 import { clinicDateLabel, config } from "./config"
 import {
   clearSessionCookie,
@@ -14,10 +15,14 @@ import {
   getAppointmentsForPatient,
   getChangeLogs,
   listDoctors,
-  clearPending,
-  confirmPending,
 } from "./services/clinic"
-import { getChatHistory, handleChat } from "./services/chat"
+import { getChatHistory } from "./services/chat"
+import {
+  cancelById,
+  confirmById,
+  runChatOrchestrator,
+} from "./agent/orchestrator"
+import type { StreamEvent } from "./agent/types"
 
 const app = new Hono().basePath("/api")
 
@@ -118,35 +123,66 @@ app.get("/chat/history", async (c) => {
   return c.json({ messages: await getChatHistory(user.id) })
 })
 
+/** NDJSON stream: status + final events */
 app.post("/chat", async (c) => {
   const user = await requireUser(c)
   if (!user) return c.json({ error: "Unauthorized" }, 401)
   if (user.role !== "patient") {
     return c.json({ error: "Chat is for patients." }, 403)
   }
-  const body = await c.req.json<{ message?: string; confirm?: boolean; cancel?: boolean }>()
 
-  if (body.confirm) {
-    const result = await confirmPending(user.id, user.name)
-    if (!result.ok) return c.json({ reply: result.error, needsConfirmation: false })
-    return c.json({
-      reply: `Done. ${result.message}`,
-      needsConfirmation: false,
-    })
-  }
-  if (body.cancel) {
-    await clearPending(user.id)
-    return c.json({
-      reply: "No problem — nothing was changed.",
-      needsConfirmation: false,
-    })
-  }
-
+  const body = await c.req.json<{ message?: string }>()
   const message = body.message?.trim()
   if (!message) return c.json({ error: "Message required." }, 400)
 
-  const result = await handleChat(user, message)
-  return c.json(result)
+  c.header("Content-Type", "application/x-ndjson; charset=utf-8")
+  c.header("Cache-Control", "no-cache")
+
+  return stream(c, async (s) => {
+    const write = async (event: StreamEvent) => {
+      await s.write(`${JSON.stringify(event)}\n`)
+    }
+    try {
+      for await (const event of runChatOrchestrator(user, message)) {
+        await write(event)
+      }
+    } catch (err) {
+      console.error("[chat]", err)
+      await write({
+        type: "error",
+        error: err instanceof Error ? err.message : "Server error",
+        status: 500,
+      })
+    }
+  })
+})
+
+app.post("/confirm/:id", async (c) => {
+  const user = await requireUser(c)
+  if (!user) return c.json({ error: "Unauthorized" }, 401)
+  if (user.role !== "patient") {
+    return c.json({ error: "Patients only." }, 403)
+  }
+
+  const id = c.req.param("id")
+  const body = await c.req.json<{ action?: "confirm" | "cancel" }>().catch(() => ({
+    action: "confirm" as const,
+  }))
+
+  const action = body.action ?? "confirm"
+  const result =
+    action === "cancel"
+      ? await cancelById(user, id)
+      : await confirmById(user, id)
+
+  if (result.type === "error") {
+    return c.json({ error: result.error }, result.status ?? 400)
+  }
+  return c.json({
+    reply: result.reply,
+    needsConfirmation: false,
+    alternatives: "alternatives" in result ? result.alternatives : undefined,
+  })
 })
 
 app.onError((err, c) => {

@@ -202,25 +202,25 @@ export type PendingPayload =
       appointmentId: string
     }
 
+/** @deprecated Prefer agent/pending — kept for legacy chat tool path */
 export async function setPending(userId: string, payload: PendingPayload) {
-  await query(
-    `INSERT INTO pending_actions (user_id, payload)
-     VALUES ($1, $2::jsonb)
-     ON CONFLICT (user_id) DO UPDATE SET payload = EXCLUDED.payload, created_at = now()`,
-    [userId, JSON.stringify(payload)]
-  )
+  const { createPending } = await import("../agent/pending")
+  await createPending(userId, payload)
 }
 
 export async function getPending(userId: string) {
-  const res = await query<{ payload: PendingPayload }>(
-    `SELECT payload FROM pending_actions WHERE user_id = $1`,
-    [userId]
-  )
-  return res.rows[0]?.payload ?? null
+  const { getActivePending } = await import("../agent/pending")
+  const row = await getActivePending(userId)
+  return row?.payload ?? null
 }
 
 export async function clearPending(userId: string) {
-  await query(`DELETE FROM pending_actions WHERE user_id = $1`, [userId])
+  await query(
+    `UPDATE pending_actions
+     SET status = 'CANCELLED', resolved_at = now()
+     WHERE user_id = $1 AND status = 'PENDING'`,
+    [userId]
+  )
 }
 
 async function assertSlotFree(doctorId: string, start: Date, excludeId?: string) {

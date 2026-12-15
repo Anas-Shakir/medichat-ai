@@ -87,7 +87,7 @@ export default function LandingPage() {
             className="mt-5 max-w-[36ch] text-lg leading-relaxed text-brand-ink/70 sm:text-xl"
           >
             Book, move, or cancel clinic visits in plain language. The assistant
-            checks real schedules — you confirm before anything changes.
+            checks real schedules. You confirm before anything changes.
           </motion.p>
 
           <motion.div
@@ -139,7 +139,7 @@ export default function LandingPage() {
             </div>
             <div className="mt-6 space-y-4">
               <ChatBubble side="user">
-                I&apos;m busy the day after tomorrow — can we move my appointment to Friday, same time?
+                I&apos;m busy the day after tomorrow. Can we move my appointment to Friday, same time?
               </ChatBubble>
               <ChatBubble side="assistant">
                 Checking Dr. Nadia&apos;s availability on Friday 18 December…
@@ -172,7 +172,7 @@ export default function LandingPage() {
             {
               icon: ChatText,
               title: "Chat in plain language",
-              body: "Ask to book, reschedule, or cancel — including Roman Urdu like “parson busy hoon”.",
+              body: 'Ask to book, reschedule, or cancel, including Roman Urdu like "parson busy hoon".',
             },
             {
               icon: ShieldCheck,
@@ -182,7 +182,7 @@ export default function LandingPage() {
             {
               icon: Stethoscope,
               title: "Real clinic rules",
-              body: "Working hours, 30-min slots, no double booking — enforced by the system, not the AI’s text.",
+              body: "Working hours, 30-min slots, no double booking. Enforced by the system, not the AI's text.",
             },
           ].map((item) => (
             <div key={item.title} className="max-w-sm">

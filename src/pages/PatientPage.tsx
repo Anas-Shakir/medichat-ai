@@ -3,10 +3,11 @@ import { Navigate } from "react-router-dom"
 import { motion, AnimatePresence } from "motion/react"
 import { CircleNotch, PaperPlaneTilt } from "@phosphor-icons/react"
 import { AppShell } from "@/components/AppShell"
+import { TypewriterText } from "@/components/TypewriterText"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/lib/auth"
 import { useAppointments } from "@/lib/appointments"
-import { api } from "@/lib/api"
+import { api, streamChat } from "@/lib/api"
 import { formatSlot } from "@/lib/clinic"
 
 type ChatMessage = {
@@ -15,6 +16,68 @@ type ChatMessage = {
   content: string
   loading?: boolean
   needsConfirmation?: boolean
+  pendingId?: string
+  /** Animate with typewriter (new assistant replies only) */
+  animate?: boolean
+}
+
+function stripDashes(text: string) {
+  return text.replace(/\u2014|\u2013|—|–/g, "-")
+}
+
+function TypewriterMessage({
+  text,
+  instant,
+  needsConfirmation,
+  busy,
+  onConfirm,
+  onCancel,
+  onTick,
+}: {
+  text: string
+  instant?: boolean
+  needsConfirmation: boolean
+  busy: boolean
+  onConfirm: () => void
+  onCancel: () => void
+  onTick?: () => void
+}) {
+  const [done, setDone] = useState(Boolean(instant))
+
+  return (
+    <>
+      <TypewriterText
+        text={text}
+        instant={instant}
+        speed={12}
+        onDone={() => {
+          setDone(true)
+          onTick?.()
+        }}
+      />
+      {needsConfirmation && done ? (
+        <div className="mt-3 flex gap-2">
+          <Button
+            size="sm"
+            className="bg-brand-coral text-brand-paper hover:bg-brand-coral/90"
+            onClick={onConfirm}
+            disabled={busy}
+          >
+            Confirm
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-brand-ink/15 bg-transparent"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : null}
+    </>
+  )
 }
 
 export default function PatientPage() {
@@ -42,7 +105,8 @@ export default function PatientPage() {
               .map((m) => ({
                 id: m.id,
                 role: m.role as "user" | "assistant",
-                content: m.content,
+                content: stripDashes(m.content),
+                animate: false,
               }))
           )
         } else {
@@ -50,7 +114,10 @@ export default function PatientPage() {
             {
               id: "welcome",
               role: "assistant",
-              content: `Hi ${user.name.split(" ")[0]}, I'm the ShifaCare booking assistant. Ask me to book, reschedule, or cancel — I'll check the real schedule and ask you to confirm before anything changes.`,
+              content: stripDashes(
+                `Hi ${user.name.split(" ")[0]}, I'm the ShifaCare booking assistant. Ask me to book, reschedule, or cancel - I'll check the real schedule and ask you to confirm before anything changes.`
+              ),
+              animate: true,
             },
           ])
         }
@@ -60,6 +127,7 @@ export default function PatientPage() {
             id: "welcome",
             role: "assistant",
             content: `Hi ${user.name.split(" ")[0]}, I'm the ShifaCare booking assistant.`,
+            animate: true,
           },
         ])
       }
@@ -73,7 +141,7 @@ export default function PatientPage() {
   if (authLoading) {
     return (
       <div className="flex min-h-[100dvh] items-center justify-center bg-brand-paper text-sm text-muted-foreground">
-        Loading…
+        Loading...
       </div>
     )
   }
@@ -100,28 +168,34 @@ export default function PatientPage() {
       {
         id: loadingId,
         role: "assistant",
-        content: "Checking the clinic schedule…",
+        content: "Checking the clinic schedule...",
         loading: true,
       },
     ])
 
     try {
-      const data = await api<{
-        reply: string
-        loadingNote?: string
-        needsConfirmation?: boolean
-      }>("/chat", {
-        method: "POST",
-        body: JSON.stringify({ message: text }),
+      const final = await streamChat(text, (event) => {
+        if (event.type === "status") {
+          setMessages((m) =>
+            m.map((x) =>
+              x.id === loadingId
+                ? { ...x, content: stripDashes(event.message), loading: true }
+                : x
+            )
+          )
+        }
       })
+
       setMessages((m) =>
         m
           .filter((x) => x.id !== loadingId)
           .concat({
             id: `a-${Date.now()}`,
             role: "assistant",
-            content: data.reply,
-            needsConfirmation: data.needsConfirmation,
+            content: stripDashes(final.reply),
+            needsConfirmation: final.needsConfirmation,
+            pendingId: final.pendingId,
+            animate: true,
           })
       )
       await refreshMine()
@@ -134,8 +208,9 @@ export default function PatientPage() {
             role: "assistant",
             content:
               err instanceof Error
-                ? `Sorry — ${err.message}`
-                : "Sorry — something went wrong talking to the assistant.",
+                ? `Sorry - ${err.message}`
+                : "Sorry - something went wrong talking to the assistant.",
+            animate: true,
           })
       )
     } finally {
@@ -143,8 +218,13 @@ export default function PatientPage() {
     }
   }
 
-  async function resolveConfirm(accept: boolean) {
+  async function resolveConfirm(accept: boolean, pendingId?: string) {
     if (busy) return
+    const id =
+      pendingId ||
+      [...messages].reverse().find((m) => m.pendingId)?.pendingId
+    if (!id) return
+
     setBusy(true)
     const loadingId = `l-${Date.now()}`
     setMessages((m) => [
@@ -157,25 +237,37 @@ export default function PatientPage() {
       {
         id: loadingId,
         role: "assistant",
-        content: accept ? "Saving your change…" : "Cancelling…",
+        content: accept ? "Saving your change..." : "Cancelling...",
         loading: true,
       },
     ])
     try {
-      const data = await api<{ reply: string }>("/chat", {
+      const data = await api<{ reply: string }>(`/confirm/${id}`, {
         method: "POST",
-        body: JSON.stringify(accept ? { confirm: true } : { cancel: true }),
+        body: JSON.stringify({
+          action: accept ? "confirm" : "cancel",
+        }),
       })
-      setMessages((m) =>
-        m
+      setMessages((m) => {
+        const cleared = m
           .filter((x) => x.id !== loadingId)
-          .map((x) => ({ ...x, needsConfirmation: false }))
-          .concat({
+          .map(
+            (x): ChatMessage => ({
+              ...x,
+              needsConfirmation: false,
+              pendingId: undefined,
+            })
+          )
+        return [
+          ...cleared,
+          {
             id: `a-${Date.now()}`,
             role: "assistant",
-            content: data.reply,
-          })
-      )
+            content: stripDashes(data.reply),
+            animate: true,
+          },
+        ]
+      })
       await refreshMine()
     } catch (err) {
       setMessages((m) =>
@@ -184,7 +276,11 @@ export default function PatientPage() {
           .concat({
             id: `a-${Date.now()}`,
             role: "assistant",
-            content: err instanceof Error ? err.message : "Could not complete that action.",
+            content:
+              err instanceof Error
+                ? err.message
+                : "Could not complete that action.",
+            animate: true,
           })
       )
     } finally {
@@ -199,8 +295,8 @@ export default function PatientPage() {
           <div className="border-b border-brand-ink/10 px-5 py-4">
             <h1 className="text-lg font-semibold tracking-tight">Chat</h1>
             <p className="text-sm text-muted-foreground">
-              Confirm before any booking change. Follow-ups like “Yes” or “No,
-              leave it” work.
+              Confirm before any booking change. Follow-ups like "Yes" or "No,
+              leave it" work.
             </p>
           </div>
 
@@ -225,31 +321,27 @@ export default function PatientPage() {
                         <CircleNotch className="size-3.5 animate-spin" />
                         {msg.content}
                       </span>
+                    ) : msg.role === "assistant" ? (
+                      <TypewriterMessage
+                        text={msg.content}
+                        instant={!msg.animate}
+                        needsConfirmation={Boolean(msg.needsConfirmation)}
+                        busy={busy}
+                        onConfirm={() =>
+                          void resolveConfirm(true, msg.pendingId)
+                        }
+                        onCancel={() =>
+                          void resolveConfirm(false, msg.pendingId)
+                        }
+                        onTick={() =>
+                          bottomRef.current?.scrollIntoView({
+                            behavior: "smooth",
+                          })
+                        }
+                      />
                     ) : (
                       msg.content
                     )}
-
-                    {msg.needsConfirmation ? (
-                      <div className="mt-3 flex gap-2">
-                        <Button
-                          size="sm"
-                          className="bg-brand-coral text-brand-paper hover:bg-brand-coral/90"
-                          onClick={() => void resolveConfirm(true)}
-                          disabled={busy}
-                        >
-                          Confirm
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="border-brand-ink/15 bg-transparent"
-                          onClick={() => void resolveConfirm(false)}
-                          disabled={busy}
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                    ) : null}
                   </div>
                 </motion.div>
               ))}
@@ -281,7 +373,9 @@ export default function PatientPage() {
         </section>
 
         <aside className="rounded-[1.5rem] border border-brand-ink/10 bg-brand-paper p-5">
-          <h2 className="text-lg font-semibold tracking-tight">My appointments</h2>
+          <h2 className="text-lg font-semibold tracking-tight">
+            My appointments
+          </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Updates right after you confirm a change.
           </p>
@@ -303,7 +397,9 @@ export default function PatientPage() {
                     {formatSlot(apt.start)}
                   </p>
                   {apt.reason ? (
-                    <p className="mt-2 text-xs text-muted-foreground">{apt.reason}</p>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {apt.reason}
+                    </p>
                   ) : null}
                   <span className="mt-3 inline-flex rounded-full bg-brand-sun/80 px-2.5 py-1 text-[11px] font-medium text-brand-ink">
                     {apt.status}

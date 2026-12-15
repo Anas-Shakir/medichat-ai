@@ -65,7 +65,7 @@ export default function LoginPage() {
         <div className="rounded-[1.5rem] border border-brand-ink/10 bg-brand-sand/50 p-6 sm:p-8">
           <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            Use a demo account. No signup, OTP, or captcha — judges log in with
+            Use a demo account. No signup, OTP, or captcha. Judges log in with
             these exact credentials.
           </p>
 

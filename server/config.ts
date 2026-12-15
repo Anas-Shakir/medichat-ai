@@ -13,6 +13,14 @@ function required(name: string, fallback?: string) {
   return value
 }
 
+function parseList(value: string | undefined, fallback: string[]) {
+  if (!value?.trim()) return fallback
+  return value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
 export const config = {
   port: Number(process.env.PORT ?? 3000),
   nodeEnv: process.env.NODE_ENV ?? "development",
@@ -27,7 +35,12 @@ export const config = {
   groqApiKey: process.env.GROQ_API_KEY ?? "",
   groqApiKeyBackup: process.env.GROQ_API_KEY_BACKUP ?? "",
   groqBaseUrl: process.env.GROQ_BASE_URL ?? "https://api.groq.com/openai/v1",
-  groqModel: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
+  /** Comma-separated model IDs for rotation */
+  groqModels: parseList(process.env.GROQ_MODELS, [
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-120b",
+  ]),
+  groqModel: process.env.GROQ_MODEL ?? "qwen/qwen3.8-27b",
 }
 
 /** Fixed clinic "now" for judging (Asia/Karachi). */
@@ -45,4 +58,19 @@ export function clinicDateLabel(): string {
     year: "numeric",
     timeZone: config.clinicTimezone,
   })
+}
+
+/** API key + model pairs for failover rotation */
+export function aiRotationPairs() {
+  const keys = [config.groqApiKey, config.groqApiKeyBackup].filter(Boolean)
+  const models = config.groqModels.length
+    ? config.groqModels
+    : [config.groqModel]
+  const pairs: { key: string; model: string }[] = []
+  for (const key of keys) {
+    for (const model of models) {
+      pairs.push({ key, model })
+    }
+  }
+  return pairs
 }

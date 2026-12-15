@@ -164,7 +164,7 @@ export default function ReceptionPage() {
         <section className="rounded-[1.25rem] border border-brand-ink/10 bg-brand-sand/30 p-5">
           <h2 className="text-lg font-semibold tracking-tight">Change history</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Bonus detail for judges — e.g. rescheduled by patient.
+            Bonus detail for judges, e.g. rescheduled by patient.
           </p>
           <div className="mt-4 space-y-2">
             {changeLog.length === 0 ? (

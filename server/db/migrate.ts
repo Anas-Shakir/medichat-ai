@@ -19,6 +19,22 @@ function splitSql(sql: string): string[] {
 }
 
 export async function applySchema() {
+  // Upgrade legacy pending_actions (user_id PK, no status/expiry) if present
+  await query(`
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_name = 'pending_actions'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'pending_actions' AND column_name = 'status'
+      ) THEN
+        DROP TABLE pending_actions CASCADE;
+      END IF;
+    END $$;
+  `)
+
   const sql = readFileSync(resolve(process.cwd(), "server/db/schema.sql"), "utf8")
   for (const statement of splitSql(sql)) {
     await query(statement)

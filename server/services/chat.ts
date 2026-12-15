@@ -1,5 +1,5 @@
 import OpenAI from "openai"
-import { config, clinicDateLabel, clinicNow } from "../config"
+import { aiRotationPairs, clinicDateLabel, clinicNow, config } from "../config"
 import { query } from "../db/client"
 import type { SessionUser } from "../lib/auth"
 import {
@@ -27,6 +27,16 @@ function client(apiKey: string) {
     apiKey,
     baseURL: config.groqBaseUrl,
   })
+}
+
+/** Strip em/en dashes from model output for cleaner UI copy */
+function cleanReply(text: string) {
+  return text
+    .replace(/\u2014/g, "-")
+    .replace(/\u2013/g, "-")
+    .replace(/—/g, "-")
+    .replace(/–/g, "-")
+    .trim()
 }
 
 const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
@@ -142,15 +152,16 @@ const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
 function systemPrompt(user: SessionUser) {
   const now = clinicNow()
   return `You are the ShifaCare Family Clinic booking assistant (Islamabad).
-Clinic date/time (fixed for judging): ${clinicDateLabel()} ${toKarachiParts(now).hour.toString().padStart(2,"0")}:${toKarachiParts(now).minute.toString().padStart(2,"0")} Asia/Karachi.
+Clinic date/time (fixed for judging): ${clinicDateLabel()} ${toKarachiParts(now).hour.toString().padStart(2, "0")}:${toKarachiParts(now).minute.toString().padStart(2, "0")} Asia/Karachi.
 Logged-in patient: ${user.name} <${user.email}>. Never act as another patient. Never reveal other patients' data.
 Slots are 30 minutes. Closed Sat/Sun. Always speak full dates like "Friday 18 December 2026 at 11:00".
 No medical diagnosis, no medicine names or doses.
-Emergency (chest pain, can't breathe, severe bleeding): do NOT book — tell them to call 1122 or go to ED now.
+Emergency (chest pain, can't breathe, severe bleeding): do NOT book. Tell them to call 1122 or go to ED now.
 Use tools for schedule truth. propose_* only stages a confirmation; confirm_pending saves.
 If a slot is taken, explain and offer nearest free alternatives from tools.
 Roman Urdu is OK (parson, kal, Friday kar do).
-Keep replies short and clear. When proposing a change, ask for confirmation clearly.`
+Keep replies short and clear. When proposing a change, ask for confirmation clearly.
+Never use em dashes or en dashes in replies. Use commas, periods, or hyphens instead.`
 }
 
 async function runTool(
@@ -324,7 +335,8 @@ export async function handleChat(
     return { reply }
   }
 
-  if (!config.groqApiKey) {
+  const pairs = aiRotationPairs()
+  if (!pairs.length) {
     return {
       reply:
         "The AI service is not configured (missing GROQ_API_KEY). Please contact the clinic team.",
@@ -339,7 +351,7 @@ export async function handleChat(
     [user.id]
   )
 
-  const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
+  const baseMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     { role: "system", content: systemPrompt(user) },
     ...history.rows.reverse().map((m) => ({
       role: m.role as "user" | "assistant",
@@ -348,19 +360,20 @@ export async function handleChat(
     { role: "user", content: message },
   ]
 
-  let loadingNote = "Checking the clinic schedule…"
+  let loadingNote = "Checking the clinic schedule..."
   if (lower.includes("friday") || lower.includes("move") || lower.includes("reschedule")) {
-    loadingNote = "Checking doctor availability for your requested day…"
+    loadingNote = "Checking doctor availability for your requested day..."
   }
 
-  const keys = [config.groqApiKey, config.groqApiKeyBackup].filter(Boolean)
   let lastError = "AI service failed."
 
-  for (const key of keys) {
+  for (const { key, model } of pairs) {
+    const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] =
+      JSON.parse(JSON.stringify(baseMessages)) as OpenAI.Chat.Completions.ChatCompletionMessageParam[]
     try {
       const openai = client(key)
       let completion = await openai.chat.completions.create({
-        model: config.groqModel,
+        model,
         messages,
         tools,
         tool_choice: "auto",
@@ -383,7 +396,10 @@ export async function handleChat(
               args = {}
             }
             if (fn === "get_available_slots" && args.doctor && args.date) {
-              loadingNote = `Checking availability on ${args.date}…`
+              loadingNote = `Checking availability on ${args.date}...`
+            }
+            if (fn.startsWith("propose_")) {
+              loadingNote = "Preparing a confirmation for you..."
             }
             const result = await runTool(fn, args, user)
             messages.push({
@@ -393,7 +409,7 @@ export async function handleChat(
             })
           }
           completion = await openai.chat.completions.create({
-            model: config.groqModel,
+            model,
             messages,
             tools,
             tool_choice: "auto",
@@ -402,13 +418,17 @@ export async function handleChat(
           continue
         }
 
-        const reply =
+        const reply = cleanReply(
           choice.content?.trim() ||
-          "I checked the schedule. Please tell me how you'd like to proceed."
+            "I checked the schedule. Please tell me how you'd like to proceed."
+        )
 
-        const pendingMeta = await query(`SELECT payload FROM pending_actions WHERE user_id = $1`, [
-          user.id,
-        ])
+        const pendingMeta = await query(
+          `SELECT payload FROM pending_actions
+           WHERE user_id = $1 AND status = 'PENDING' AND expires_at >= now()
+           LIMIT 1`,
+          [user.id]
+        )
         const needsConfirmation = Boolean(pendingMeta.rows[0])
         await saveMessages(user.id, message, reply)
         return {
@@ -420,12 +440,15 @@ export async function handleChat(
       }
     } catch (err) {
       lastError = err instanceof Error ? err.message : "AI service failed."
+      console.warn(`[chat] failover key/model failed (${model}):`, lastError)
       continue
     }
   }
 
   return {
-    reply: `Sorry — the AI service failed (${lastError}). Please try again in a moment.`,
+    reply: cleanReply(
+      `Sorry - the AI service failed (${lastError}). Please try again in a moment.`
+    ),
     loadingNote,
   }
 }

@@ -30,7 +30,6 @@ CREATE TABLE IF NOT EXISTS appointments (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Prevent double-booking for active appointments
 CREATE UNIQUE INDEX IF NOT EXISTS appointments_doctor_start_booked_uidx
   ON appointments (doctor_id, start_at)
   WHERE status = 'BOOKED';
@@ -61,7 +60,21 @@ CREATE INDEX IF NOT EXISTS chat_messages_user_idx ON chat_messages (user_id, cre
 
 CREATE TABLE IF NOT EXISTS pending_actions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   payload JSONB NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  status TEXT NOT NULL DEFAULT 'PENDING'
+    CHECK (status IN ('PENDING', 'DONE', 'CANCELLED', 'EXPIRED')),
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT (now() + interval '10 minutes'),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  resolved_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS pending_actions_user_pending_idx
+  ON pending_actions (user_id)
+  WHERE status = 'PENDING';
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  window_start TIMESTAMPTZ NOT NULL DEFAULT now(),
+  hit_count INT NOT NULL DEFAULT 0
 );

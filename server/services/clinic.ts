@@ -73,8 +73,19 @@ function mapApt(row: {
   }
 }
 
+type AptRow = {
+  id: string
+  patient_email: string
+  patient_name: string
+  doctor_id: string
+  doctor_name: string
+  start_at: Date
+  status: "BOOKED" | "CANCELLED"
+  reason: string | null
+}
+
 export async function getAppointmentsForPatient(patientId: string) {
-  const res = await query(
+  const res = await query<AptRow>(
     `SELECT a.id, u.email AS patient_email, u.name AS patient_name,
             a.doctor_id, d.name AS doctor_name, a.start_at, a.status, a.reason
      FROM appointments a
@@ -102,7 +113,7 @@ export async function getAllAppointments(filters?: {
     where.push(`(a.start_at AT TIME ZONE 'Asia/Karachi')::date = $${params.length}::date`)
   }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : ""
-  const res = await query(
+  const res = await query<AptRow>(
     `SELECT a.id, u.email AS patient_email, u.name AS patient_name,
             a.doctor_id, d.name AS doctor_name, a.start_at, a.status, a.reason
      FROM appointments a

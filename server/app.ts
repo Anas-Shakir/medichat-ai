@@ -176,12 +176,19 @@ app.post("/confirm/:id", async (c) => {
       : await confirmById(user, id)
 
   if (result.type === "error") {
-    return c.json({ error: result.error }, result.status ?? 400)
+    const code =
+      result.status && result.status >= 400 && result.status <= 599
+        ? (result.status as 400 | 401 | 403 | 404 | 500)
+        : 400
+    return c.json({ error: result.error }, code)
+  }
+  if (result.type !== "final") {
+    return c.json({ error: "Unexpected response." }, 500)
   }
   return c.json({
     reply: result.reply,
     needsConfirmation: false,
-    alternatives: "alternatives" in result ? result.alternatives : undefined,
+    alternatives: result.alternatives,
   })
 })
 

@@ -1,17 +1,34 @@
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
+import { AuthProvider, useAuth } from "@/lib/auth"
+import { AppointmentsProvider } from "@/lib/appointments"
+import LandingPage from "@/pages/LandingPage"
+import LoginPage from "@/pages/LoginPage"
+import PatientPage from "@/pages/PatientPage"
+import ReceptionPage from "@/pages/ReceptionPage"
+
+function HomeRedirect() {
+  const { user } = useAuth()
+  if (!user) return <LandingPage />
+  if (user.role === "reception" || user.role === "doctor") {
+    return <Navigate to="/reception" replace />
+  }
+  return <Navigate to="/patient" replace />
+}
+
 export default function App() {
   return (
-    <main className="flex min-h-svh items-center justify-center px-6">
-      <div className="max-w-md text-center">
-        <p className="text-sm font-medium tracking-wide text-brand-teal">
-          ShifaCare Family Clinic
-        </p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-brand-ink">
-          Clinic booking assistant
-        </h1>
-        <p className="mt-3 text-sm text-muted-foreground">
-          Stack locked. Screens come next.
-        </p>
-      </div>
-    </main>
+    <AuthProvider>
+      <AppointmentsProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<HomeRedirect />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/patient" element={<PatientPage />} />
+            <Route path="/reception" element={<ReceptionPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AppointmentsProvider>
+    </AuthProvider>
   )
 }

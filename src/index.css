@@ -1,13 +1,9 @@
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
 @import "tailwindcss";
-
-@custom-variant dark (&:is(.dark *));
+@import "@fontsource-variable/geist";
 
 @theme inline {
-  --font-heading: var(--font-sans);
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -28,11 +24,11 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
-  --color-brand-cream: var(--brand-cream);
+  --color-brand-paper: var(--brand-paper);
+  --color-brand-sand: var(--brand-sand);
   --color-brand-ink: var(--brand-ink);
   --color-brand-coral: var(--brand-coral);
-  --color-brand-teal: var(--brand-teal);
-  --color-brand-mint: var(--brand-mint);
+  --color-brand-sun: var(--brand-sun);
 
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -41,40 +37,40 @@
 }
 
 /*
-  ShifaCare palette
-  cream #F1E7D8 | ink #1E1A18 | coral #F2735C | teal #14595A | mint #D6E9E6
+  ShifaCare palette (locked)
+  paper #FBF3E2 | sand #F2E6CB | ink #2B1D16 | coral #E8604A | sun #FBE29A
 */
 :root {
-  --brand-cream: #f1e7d8;
-  --brand-ink: #1e1a18;
-  --brand-coral: #f2735c;
-  --brand-teal: #14595a;
-  --brand-mint: #d6e9e6;
+  --brand-paper: #fbf3e2;
+  --brand-sand: #f2e6cb;
+  --brand-ink: #2b1d16;
+  --brand-coral: #e8604a;
+  --brand-sun: #fbe29a;
 
-  --background: #f1e7d8;
-  --foreground: #1e1a18;
-  --card: #fffaf3;
-  --card-foreground: #1e1a18;
-  --popover: #fffaf3;
-  --popover-foreground: #1e1a18;
-  --primary: #14595a;
-  --primary-foreground: #f1e7d8;
-  --secondary: #d6e9e6;
-  --secondary-foreground: #14595a;
-  --muted: #e8ddd0;
-  --muted-foreground: #5c534e;
-  --accent: #f2735c;
-  --accent-foreground: #1e1a18;
-  --destructive: #c2410c;
-  --border: color-mix(in srgb, #1e1a18 12%, transparent);
-  --input: color-mix(in srgb, #1e1a18 14%, transparent);
-  --ring: #14595a;
+  --background: #fbf3e2;
+  --foreground: #2b1d16;
+  --card: #fff9ef;
+  --card-foreground: #2b1d16;
+  --popover: #fff9ef;
+  --popover-foreground: #2b1d16;
+  --primary: #e8604a;
+  --primary-foreground: #fbf3e2;
+  --secondary: #f2e6cb;
+  --secondary-foreground: #2b1d16;
+  --muted: #f2e6cb;
+  --muted-foreground: #6b5346;
+  --accent: #fbe29a;
+  --accent-foreground: #2b1d16;
+  --destructive: #b91c1c;
+  --border: color-mix(in srgb, #2b1d16 12%, transparent);
+  --input: color-mix(in srgb, #2b1d16 14%, transparent);
+  --ring: #e8604a;
   --radius: 0.75rem;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
   }
 
   body {

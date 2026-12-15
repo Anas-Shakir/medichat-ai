@@ -4,7 +4,7 @@ import { resolve } from "node:path"
 
 const root = resolve(process.cwd())
 const apiDir = resolve(root, "api")
-const outFile = resolve(apiDir, "index.js")
+const outFile = resolve(apiDir, "handler.js")
 
 mkdirSync(apiDir, { recursive: true })
 rmSync(outFile, { force: true })
@@ -19,4 +19,4 @@ await esbuild.build({
   logLevel: "info",
 })
 
-console.log("Bundled API -> api/index.js")
+console.log("Bundled API -> api/handler.js")

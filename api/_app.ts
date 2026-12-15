@@ -1,7 +1,8 @@
-/** Shared invoker for all /api/* serverless files */
+import app from "../server/app"
+
+/** Shared invoker — static import so Vercel bundles server/** */
 export async function invoke(request: Request): Promise<Response> {
   try {
-    const { default: app } = await import("../server/app")
     return await app.fetch(request)
   } catch (err) {
     console.error("[api]", err)

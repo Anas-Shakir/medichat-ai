@@ -5,17 +5,13 @@
   "outputDirectory": "dist",
   "installCommand": "npm install",
   "functions": {
-    "api/handler.ts": {
+    "api/**/*.ts": {
       "includeFiles": "server/**",
       "maxDuration": 60,
       "memory": 1024
     }
   },
   "rewrites": [
-    {
-      "source": "/api/((?!handler$).*)",
-      "destination": "/api/handler?__path=$1"
-    },
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
